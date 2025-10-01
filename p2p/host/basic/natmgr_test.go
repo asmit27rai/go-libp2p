@@ -16,11 +16,10 @@ import (
 )
 
 func setupMockNAT(t *testing.T) (mockNAT *MockNAT, reset func()) {
-	t.Helper()
 	ctrl := gomock.NewController(t)
 	mockNAT = NewMockNAT(ctrl)
 	origDiscoverNAT := discoverNAT
-	discoverNAT = func(_ context.Context) (nat, error) { return mockNAT, nil }
+	discoverNAT = func(ctx context.Context, userAgent string) (nat, error) { return mockNAT, nil }
 	return mockNAT, func() {
 		discoverNAT = origDiscoverNAT
 		ctrl.Finish()
@@ -33,7 +32,8 @@ func TestMapping(t *testing.T) {
 
 	sw := swarmt.GenSwarm(t)
 	defer sw.Close()
-	m := newNATManager(sw)
+	m, err := newNATManager(sw)
+	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		m.natMx.Lock()
 		defer m.natMx.Unlock()
@@ -67,7 +67,9 @@ func TestAddAndRemoveListeners(t *testing.T) {
 
 	sw := swarmt.GenSwarm(t)
 	defer sw.Close()
-	m := newNATManager(sw)
+	m, err := newNATManager(sw, WithUserAgent("test-app/1.0"))
+    require.NoError(t, err)
+	require.Equal(t, "test-app/1.0", m.userAgent)
 	require.Eventually(t, func() bool {
 		m.natMx.Lock()
 		defer m.natMx.Unlock()

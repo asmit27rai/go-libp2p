@@ -52,35 +52,39 @@ var discoverGateway = nat.DiscoverGateway
 
 // DiscoverNAT looks for a NAT device in the network and returns an object that can manage port mappings.
 func DiscoverNAT(ctx context.Context) (*NAT, error) {
-	natInstance, err := discoverGateway(ctx)
-	if err != nil {
-		return nil, err
-	}
+	return DiscoverNATWithUserAgent(ctx, "libp2p")
+}
 
-	extAddr := getExternalAddress(natInstance)
-
-	// Log the device addr.
-	addr, err := natInstance.GetDeviceAddress()
-	if err != nil {
-		log.Warn("DiscoverGateway address error", "err", err)
-	} else {
-		log.Info("DiscoverGateway address", "address", addr)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	nat := &NAT{
-		nat:       natInstance,
-		mappings:  make(map[entry]int),
-		ctx:       ctx,
-		ctxCancel: cancel,
-	}
-	nat.extAddr.Store(&extAddr)
-	nat.refCount.Add(1)
-	go func() {
-		defer nat.refCount.Done()
-		nat.background()
-	}()
-	return nat, nil
+func DiscoverNATWithUserAgent(ctx context.Context, userAgent string) (*NAT, error) {
+    natInstance, err := discoverGateway(ctx)
+    if err != nil {
+        return nil, err
+    }
+    
+    extAddr := getExternalAddress(natInstance)
+    
+    addr, err := natInstance.GetDeviceAddress()
+    if err != nil {
+        log.Warn("DiscoverGateway address error", "err", err)
+    } else {
+        log.Info("DiscoverGateway address", "address", addr)
+    }
+    
+    ctx, cancel := context.WithCancel(context.Background())
+    nat := &NAT{
+        nat:       natInstance,
+        mappings:  make(map[entry]int),
+        ctx:       ctx,
+        ctxCancel: cancel,
+        userAgent: userAgent,
+    }
+    nat.extAddr.Store(&extAddr)
+    nat.refCount.Add(1)
+    go func() {
+        defer nat.refCount.Done()
+        nat.background()
+    }()
+    return nat, nil
 }
 
 // NAT is an object that manages address port mappings in
@@ -116,6 +120,8 @@ type NAT struct {
 	mappingmu sync.RWMutex
 	closed    bool          // protected by mappingmu
 	mappings  map[entry]int // protected by mappingmu
+
+	userAgent string
 }
 
 // Close shuts down all port mappings. NAT can no longer be used.
@@ -279,7 +285,10 @@ func (nat *NAT) background() {
 
 func (nat *NAT) establishMapping(ctx context.Context, protocol string, internalPort int) (externalPort int) {
 	log.Debug("Attempting port map", "protocol", protocol, "internal_port", internalPort)
-	const comment = "libp2p"
+	comment := nat.userAgent
+    if comment == "" {
+        comment = "libp2p"
+    }
 
 	// Try to establish the mapping with both NAT calls under the same lock
 	nat.natmu.Lock()

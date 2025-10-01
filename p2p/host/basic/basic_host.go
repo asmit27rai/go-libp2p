@@ -105,7 +105,7 @@ type HostOpts struct {
 
 	// NATManager takes care of setting NAT port mappings, and discovering external addresses.
 	// If omitted, this will simply be disabled.
-	NATManager func(network.Network) NATManager
+	NATManager func(network.Network, ...Option) (NATManager, error)
 
 	// ConnManager is a libp2p connection manager
 	ConnManager connmgr.ConnManager
@@ -204,9 +204,13 @@ func NewHost(n network.Network, opts *HostOpts) (*BasicHost, error) {
 	}
 
 	var natmgr NATManager
-	if opts.NATManager != nil {
-		natmgr = opts.NATManager(h.Network())
-	}
+    if opts.NATManager != nil {
+        var err error
+        natmgr, err = opts.NATManager(h.Network(), WithUserAgent(opts.UserAgent))
+        if err != nil {
+            return nil, fmt.Errorf("failed to create NAT manager: %w", err)
+        }
+    }
 
 	if opts.AutoNATv2 != nil {
 		h.autonatv2 = opts.AutoNATv2
